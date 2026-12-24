@@ -33,6 +33,26 @@ balance, _ := c.Balance(ctx)                      // credits left
 st, _ := c.MessageStatus(ctx, res.MessageID)      // st.Status
 ```
 
+## Scheduling messages
+
+`Schedule` works like `Send` but the message goes out at the time you give, at least 2 minutes and at most 90 days ahead. Credits are taken when you schedule and returned if you cancel before the send time.
+
+```go
+eat := time.FixedZone("EAT", 3*3600)
+r, err := client.Schedule(ctx, []string{"0712345678"}, "Happy holidays from MYCOMPANY!",
+	time.Date(2026, 12, 25, 9, 30, 0, 0, eat))
+// r.Scheduled == true, r.ScheduleID == 412, r.SendAt == "2026-12-25T09:30:00+03:00" (r.MessageID is 0)
+
+s, err := client.Scheduled(ctx, r.ScheduleID)  // s.Status: scheduled, queued, cancelled or failed
+list, err := client.ListScheduled(ctx)         // list.Upcoming, list.Recent
+_, err = client.CancelScheduled(ctx, r.ScheduleID)
+if errors.Is(err, macrasms.ErrConflict) {
+	// it already went out (or was already cancelled)
+}
+```
+
+Once a scheduled message goes out its status becomes `queued` and `MessageIDs` lists the messages to follow with `MessageStatus`. Messages sent as the shared `Macra` sender ID can only be scheduled between 6:00am and 6:00pm Kenya time.
+
 ## Testing with the sandbox
 
 Every MacraSMS account has a free **test key** (it starts with `test_`) on the [Developer Sandbox](https://sms.macrasms.com/sandbox/) page, available right after sign up, before your sender ID is approved. Use it in place of your API key: this library works exactly the same, but no SMS is sent and no real credit is used. Test sends come out of a separate sandbox balance of 1,000 credits that you can reset at any time, and you can use any sender ID of 3 to 11 letters or numbers.
@@ -78,8 +98,9 @@ case errors.Is(err, macrasms.ErrRateLimited):
 | 400 | `ErrValidation` | A required value is missing or invalid |
 | 401 | `ErrAuthentication` | The sender ID and API key do not match an approved sender ID |
 | 402 | `ErrInsufficientBalance` | Not enough credits (includes the credits required and available) |
-| 403 | `ErrAccountSuspended` | The account is suspended |
-| 404 | `ErrNotFound` | The message does not exist or belongs to another account |
+| 403 | `ErrAccountSuspended` | The account is suspended, or a `Macra` sender ID message is outside 6:00am to 6:00pm |
+| 404 | `ErrNotFound` | The message (or scheduled message) does not exist or belongs to another account |
+| 409 | `ErrConflict` | The scheduled message already went out or was already cancelled |
 | 429 | `ErrRateLimited` | Too many requests; wait the number of seconds given |
 | other | `ErrAPI` | Any other API or network problem |
 
